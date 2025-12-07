@@ -1,37 +1,3 @@
-# Complete Video Surveillance Insight Agent Backend
-# Optimized for Google Colab deployment
-
-"""
-=============================================================================
-COMPLETE SETUP INSTRUCTIONS FOR GOOGLE COLAB
-=============================================================================
-
-1. INSTALL DEPENDENCIES (Run in Colab cell):
-
-!pip install -q langchain langchain-openai langgraph videodb fastapi pyngrok uvicorn python-multipart pillow opencv-python-headless
-
-2. SET ENVIRONMENT VARIABLES (Run in Colab cell):
-
-import os
-os.environ['OPENAI_API_KEY'] = 'your-openai-api-key'
-os.environ['VIDEODB_API_KEY'] = 'your-videodb-api-key'
-os.environ['NGROK_AUTH_TOKEN'] = 'your-ngrok-token'  # Optional for public URL
-
-3. GET API KEYS:
-   - VideoDB: https://console.videodb.io/auth (Free tier available)
-   - OpenAI: https://platform.openai.com/api-keys
-   - Ngrok (optional): https://ngrok.com (for public URL)
-
-4. RUN THIS FILE:
-   Copy entire code to Colab cell and run!
-
-5. ACCESS:
-   - Local: Use the provided URL (http://127.0.0.1:8000)
-   - Public: Use ngrok URL if configured
-
-=============================================================================
-"""
-
 import os
 import json
 import asyncio
