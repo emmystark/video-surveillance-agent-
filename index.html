@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Surveillance Insight Agent</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    animation: {
+                        'spin': 'spin 1s linear infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        .animate-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        /* Connection status indicator */
+        .connection-status {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .status-connected {
+            background: #10b981;
+            color: white;
+        }
+        .status-disconnected {
+            background: #ef4444;
+            color: white;
+        }
+        .status-checking {
+            background: #f59e0b;
+            color: white;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: white;
+            animation: pulse 2s infinite;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 min-h-screen">
+    <div id="app"></div>
+
+    <script>
+        // Icons as SVG strings
+        const Icons = {
+            Upload: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>`,
+            Play: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`,
+            AlertTriangle: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+            CheckCircle: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`,
+            XCircle: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`,
+            Loader: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>`,
+            Eye: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
+            Shield: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`,
+            FileVideo: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="m10 11 5 3-5 3v-6Z"></path></svg>`,
+            TrendingUp: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>`,
+            Clock: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`
+        };
+
+        // State management
+        let state = {
+            videoFile: null,
+            videoPreview: null,
+            analysis: null,
+            loading: false,
+            progress: 0,
+            activeTab: 'upload',
+            backendStatus: 'checking',
+            backendUrl: 'http://localhost:8000'
+        };
+
+        // Check backend connection on load
+        async function checkBackendConnection() {
+            try {
+                const response = await fetch(`${state.backendUrl}/`, {
+                    method: 'GET',
+                    headers: { 'Accept': 'application/json' }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    state.backendStatus = 'connected';
+                    console.log('✅ Backend connected:', data);
+                } else {
+                    state.backendStatus = 'disconnected';
+                    console.warn('⚠️ Backend returned error:', response.status);
+                }
+            } catch (error) {
+                state.backendStatus = 'disconnected';
+                console.warn('⚠️ Backend not available, will use simulation mode');
+            }
+            render();
+        }
+
+        // Check connection on page load
+        checkBackendConnection();
+
+        function getSeverityColor(severity) {
+            const colors = {
+                high: 'text-red-600 bg-red-50 border-red-200',
+                medium: 'text-yellow-600 bg-yellow-50 border-yellow-200',
+                low: 'text-green-600 bg-green-50 border-green-200'
+            };
+            return colors[severity] || 'text-gray-600 bg-gray-50 border-gray-200';
+        }
+
+        async function simulateAnalysis() {
+            state.loading = true;
+            state.progress = 0;
+            render();
+
+            const stages = [
+                { progress: 20, message: "Indexing video in VideoDB..." },
+                { progress: 40, message: "Detecting objects and events..." },
+                { progress: 60, message: "Analyzing for anomalies..." },
+                { progress: 80, message: "Checking SOP compliance..." },
+                { progress: 100, message: "Generating insights..." }
+            ];
+
+            for (const stage of stages) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                state.progress = stage.progress;
+                render();
+            }
+
+            state.analysis = {
+                videoId: "vid_" + Math.random().toString(36).substr(2, 9),
+                duration: 120,
+                totalFrames: 3600,
+                detections: [
+                    {
+                        type: "anomaly",
+                        timestamp: 45.2,
+                        confidence: 0.89,
+                        description: "Unauthorized personnel detected in restricted zone",
+                        severity: "high"
+                    },
+                    {
+                        type: "sop_violation",
+                        timestamp: 78.5,
+                        confidence: 0.92,
+                        description: "Safety equipment not worn - missing hard hat",
+                        severity: "medium"
+                    },
+                    {
+                        type: "normal",
+                        timestamp: 105.1,
+                        confidence: 0.95,
+                        description: "Standard warehouse operations",
+                        severity: "low"
+                    }
+                ],
+                summary: {
+                    totalAnomalies: 1,
+                    sopViolations: 1,
+                    normalActivities: 12,
+                    riskScore: 7.5
+                },
+                insights: [
+                    "Zone 3 had the highest anomaly rate (2 incidents)",
+                    "Peak violation time: 2:30 PM - 3:00 PM",
+                    "Recommend additional training on safety protocols"
+                ]
+            };
+
+            state.activeTab = 'results';
+            state.loading = false;
+            render();
+        }
+
+        function handleFileChange(e) {
+            const file = e.target.files[0];
+            if (file && file.type.startsWith('video/')) {
+                state.videoFile = file;
+                state.videoPreview = URL.createObjectURL(file);
+                state.analysis = null;
+                render();
+            }
+        }
+
+        async function handleAnalyze() {
+            if (!state.videoFile) return;
+            
+            // Try real backend first, fallback to simulation
+            try {
+                await analyzeWithBackend();
+            } catch (error) {
+                console.error('Backend connection failed, using simulation:', error);
+                await simulateAnalysis();
+            }
+        }
+
+        async function analyzeWithBackend() {
+            state.loading = true;
+            state.progress = 0;
+            render();
+
+            // Create form data
+            const formData = new FormData();
+            formData.append('file', state.videoFile);
+
+            try {
+                // Update progress while uploading
+                state.progress = 20;
+                render();
+
+                // Call backend API
+                const response = await fetch('http://localhost:8000/analyze', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                state.progress = 50;
+                render();
+
+                if (!response.ok) {
+                    throw new Error(`Backend error: ${response.status}`);
+                }
+
+                const result = await response.json();
+                
+                state.progress = 100;
+                render();
+
+                // Map backend response to frontend format
+                state.analysis = {
+                    videoId: result.video_id || 'unknown',
+                    duration: 120,
+                    detections: result.detections || [],
+                    summary: result.summary || {
+                        totalAnomalies: 0,
+                        sopViolations: 0,
+                        normalActivities: 0,
+                        riskScore: 0
+                    },
+                    insights: result.insights || []
+                };
+
+                state.activeTab = 'results';
+                state.loading = false;
+                render();
+
+            } catch (error) {
+                console.error('Backend error:', error);
+                // Fallback to simulation
+                throw error;
+            }
+        }
+
+        function changeTab(tab) {
+            if (tab === 'results' && !state.analysis) return;
+            state.activeTab = tab;
+            render();
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            
+            // Connection status indicator
+            let statusHtml = '';
+            if (state.backendStatus === 'connected') {
+                statusHtml = '<div class="connection-status status-connected"><div class="status-dot"></div>Backend Connected</div>';
+            } else if (state.backendStatus === 'disconnected') {
+                statusHtml = '<div class="connection-status status-disconnected"><div class="status-dot"></div>Using Demo Mode</div>';
+            } else {
+                statusHtml = '<div class="connection-status status-checking"><div class="status-dot"></div>Checking Backend...</div>';
+            }
+            
+            app.innerHTML = statusHtml + `
+                <div class="min-h-screen p-6">
+                    <div class="max-w-7xl mx-auto">
+                        <!-- Header -->
+                        <div class="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl p-8 mb-6 shadow-2xl">
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="p-3 bg-white/10 rounded-xl backdrop-blur-sm">
+                                    <div class="w-8 h-8 text-white">${Icons.Eye}</div>
+                                </div>
+                                <div>
+                                    <h1 class="text-4xl font-bold text-white mb-2">
+                                        Video Surveillance Insight Agent
+                                    </h1>
+                                    <p class="text-blue-100">
+                                        AI-powered video analysis with privacy-first anomaly detection
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="flex gap-4 mt-6">
+                                <div class="flex items-center gap-2 bg-white/10 px-4 py-2 rounded-lg backdrop-blur-sm">
+                                    <div class="w-5 h-5 text-white">${Icons.Shield}</div>
+                                    <span class="text-white text-sm">Privacy Protected</span>
+                                </div>
+                                <div class="flex items-center gap-2 bg-white/10 px-4 py-2 rounded-lg backdrop-blur-sm">
+                                    <div class="w-5 h-5 text-white">${Icons.TrendingUp}</div>
+                                    <span class="text-white text-sm">Real-time Analysis</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tabs -->
+                        <div class="flex gap-2 mb-6">
+                            <button 
+                                onclick="changeTab('upload')"
+                                class="px-6 py-3 rounded-lg font-semibold transition-all ${
+                                    state.activeTab === 'upload'
+                                        ? 'bg-blue-600 text-white shadow-lg'
+                                        : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                                }">
+                                <span class="inline-block w-4 h-4 mr-2 align-middle">${Icons.Upload}</span>
+                                Upload Video
+                            </button>
+                            <button 
+                                onclick="changeTab('results')"
+                                ${!state.analysis ? 'disabled' : ''}
+                                class="px-6 py-3 rounded-lg font-semibold transition-all ${
+                                    state.activeTab === 'results'
+                                        ? 'bg-blue-600 text-white shadow-lg'
+                                        : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                                } ${!state.analysis ? 'opacity-50 cursor-not-allowed' : ''}">
+                                <span class="inline-block w-4 h-4 mr-2 align-middle">${Icons.FileVideo}</span>
+                                Analysis Results
+                            </button>
+                            <button 
+                                onclick="changeTab('settings')"
+                                class="px-6 py-3 rounded-lg font-semibold transition-all ml-auto ${
+                                    state.activeTab === 'settings'
+                                        ? 'bg-blue-600 text-white shadow-lg'
+                                        : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                                }">
+                                ⚙️ Settings
+                            </button>
+                        </div>
+
+                        ${state.activeTab === 'upload' ? renderUploadTab() : 
+                          state.activeTab === 'results' ? renderResultsTab() : 
+                          renderSettingsTab()}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderSettingsTab() {
+            return `
+                <div class="bg-slate-800 rounded-2xl p-8 shadow-xl">
+                    <h2 class="text-2xl font-bold text-white mb-6">Backend Configuration</h2>
+                    
+                    <div class="space-y-6">
+                        <!-- Backend URL -->
+                        <div>
+                            <label class="block text-slate-300 font-semibold mb-2">
+                                Backend API URL
+                            </label>
+                            <input 
+                                type="text" 
+                                id="backendUrl"
+                                value="${state.backendUrl}"
+                                class="w-full px-4 py-3 bg-slate-700 text-white rounded-lg border border-slate-600 focus:border-blue-500 focus:outline-none"
+                                placeholder="http://localhost:8000"
+                            />
+                            <p class="text-slate-400 text-sm mt-2">
+                                Enter your backend API URL. Default is http://localhost:8000
+                            </p>
+                        </div>
+
+                        <!-- Connection Status -->
+                        <div class="bg-slate-700/50 rounded-lg p-4">
+                            <h3 class="text-white font-semibold mb-3">Connection Status</h3>
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full ${
+                                    state.backendStatus === 'connected' ? 'bg-green-500' :
+                                    state.backendStatus === 'disconnected' ? 'bg-red-500' :
+                                    'bg-yellow-500'
+                                }"></div>
+                                <span class="text-slate-300">
+                                    ${state.backendStatus === 'connected' ? '✅ Connected to backend' :
+                                      state.backendStatus === 'disconnected' ? '❌ Backend not available (using demo mode)' :
+                                      '🔄 Checking connection...'}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex gap-4">
+                            <button 
+                                onclick="updateBackendUrl()"
+                                class="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all font-semibold"
+                            >
+                                Save & Test Connection
+                            </button>
+                            <button 
+                                onclick="resetBackendUrl()"
+                                class="px-6 py-3 bg-slate-700 text-white rounded-lg hover:bg-slate-600 transition-all"
+                            >
+                                Reset to Default
+                            </button>
+                        </div>
+
+                        <!-- Instructions -->
+                        <div class="bg-blue-900/20 border border-blue-500/30 rounded-lg p-4">
+                            <h3 class="text-blue-300 font-semibold mb-2">📝 Backend Setup Instructions</h3>
+                            <ol class="text-slate-300 text-sm space-y-2 ml-4 list-decimal">
+                                <li>Make sure your Python backend is running</li>
+                                <li>Check the terminal for the backend URL</li>
+                                <li>If using Google Colab, use the ngrok URL</li>
+                                <li>If local, use http://localhost:8000</li>
+                                <li>Click "Save & Test Connection" to verify</li>
+                            </ol>
+                        </div>
+
+                        <!-- Quick Test -->
+                        <div>
+                            <h3 class="text-white font-semibold mb-3">Quick Backend Test</h3>
+                            <div class="bg-slate-700/50 rounded-lg p-4 font-mono text-sm">
+                                <div class="text-slate-400 mb-2">GET ${state.backendUrl}/</div>
+                                <div id="testResult" class="text-slate-300">
+                                    Click "Test Connection" to check backend
+                                </div>
+                            </div>
+                            <button 
+                                onclick="testBackend()"
+                                class="mt-3 px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-600 transition-all text-sm"
+                            >
+                                🔍 Test Connection
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function updateBackendUrl() {
+            const input = document.getElementById('backendUrl');
+            const newUrl = input.value.trim();
+            
+            if (newUrl) {
+                // Remove trailing slash
+                state.backendUrl = newUrl.replace(/\/$/, '');
+                checkBackendConnection();
+            }
+        }
+
+        function resetBackendUrl() {
+            state.backendUrl = 'http://localhost:8000';
+            checkBackendConnection();
+            render();
+        }
+
+        async function testBackend() {
+            const resultDiv = document.getElementById('testResult');
+            resultDiv.innerHTML = '<span class="text-yellow-400">Testing...</span>';
+            
+            try {
+                const response = await fetch(`${state.backendUrl}/`, {
+                    method: 'GET',
+                    headers: { 'Accept': 'application/json' }
+                });
+                
+                const data = await response.json();
+                resultDiv.innerHTML = `<span class="text-green-400">✅ Success!</span><br/><span class="text-slate-400">${JSON.stringify(data, null, 2)}</span>`;
+                state.backendStatus = 'connected';
+            } catch (error) {
+                resultDiv.innerHTML = `<span class="text-red-400">❌ Error: ${error.message}</span><br/><span class="text-slate-400">Make sure backend is running</span>`;
+                state.backendStatus = 'disconnected';
+            }
+            render();
+        }
+
+        function renderUploadTab() {
+            return `
+                <div class="bg-slate-800 rounded-2xl p-8 shadow-xl">
+                    <div class="mb-8">
+                        <input
+                            type="file"
+                            id="videoInput"
+                            onchange="handleFileChange(event)"
+                            accept="video/*"
+                            class="hidden"
+                        />
+                        
+                        ${!state.videoPreview ? `
+                            <div
+                                onclick="document.getElementById('videoInput').click()"
+                                class="border-2 border-dashed border-slate-600 rounded-xl p-12 text-center cursor-pointer hover:border-blue-500 hover:bg-slate-700/50 transition-all"
+                            >
+                                <div class="w-16 h-16 text-slate-500 mx-auto mb-4">${Icons.Upload}</div>
+                                <p class="text-xl text-slate-300 mb-2">
+                                    Upload surveillance footage
+                                </p>
+                                <p class="text-slate-500 text-sm">
+                                    Supports MP4, AVI, MOV (max 500MB)
+                                </p>
+                            </div>
+                        ` : `
+                            <div class="space-y-4">
+                                <video
+                                    src="${state.videoPreview}"
+                                    controls
+                                    class="w-full rounded-xl shadow-lg max-h-96"
+                                ></video>
+                                <div class="flex gap-4">
+                                    <button
+                                        onclick="document.getElementById('videoInput').click()"
+                                        class="flex-1 px-6 py-3 bg-slate-700 text-white rounded-lg hover:bg-slate-600 transition-all"
+                                    >
+                                        Change Video
+                                    </button>
+                                    <button
+                                        onclick="handleAnalyze()"
+                                        ${state.loading ? 'disabled' : ''}
+                                        class="flex-1 px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg hover:shadow-lg transition-all ${state.loading ? 'opacity-50' : ''} font-semibold"
+                                    >
+                                        ${state.loading ? `
+                                            <span class="inline-block w-5 h-5 mr-2 align-middle">${Icons.Loader}</span>
+                                            Analyzing...
+                                        ` : `
+                                            <span class="inline-block w-5 h-5 mr-2 align-middle">${Icons.Play}</span>
+                                            Start Analysis
+                                        `}
+                                    </button>
+                                </div>
+                            </div>
+                        `}
+                    </div>
+
+                    ${state.loading ? `
+                        <div class="bg-slate-700/50 rounded-xl p-6">
+                            <div class="flex items-center justify-between mb-3">
+                                <span class="text-slate-300 font-medium">
+                                    Processing video...
+                                </span>
+                                <span class="text-blue-400 font-bold">${state.progress}%</span>
+                            </div>
+                            <div class="w-full bg-slate-600 rounded-full h-3 overflow-hidden">
+                                <div
+                                    class="bg-gradient-to-r from-blue-500 to-purple-500 h-full transition-all duration-500 rounded-full"
+                                    style="width: ${state.progress}%"
+                                ></div>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    <!-- Features -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
+                        <div class="bg-slate-700/50 p-6 rounded-xl">
+                            <div class="w-8 h-8 text-blue-400 mb-3">${Icons.Shield}</div>
+                            <h3 class="text-white font-semibold mb-2">Privacy First</h3>
+                            <p class="text-slate-400 text-sm">
+                                Local processing with no data storage
+                            </p>
+                        </div>
+                        <div class="bg-slate-700/50 p-6 rounded-xl">
+                            <div class="w-8 h-8 text-yellow-400 mb-3">${Icons.AlertTriangle}</div>
+                            <h3 class="text-white font-semibold mb-2">Anomaly Detection</h3>
+                            <p class="text-slate-400 text-sm">
+                                AI-powered unusual event identification
+                            </p>
+                        </div>
+                        <div class="bg-slate-700/50 p-6 rounded-xl">
+                            <div class="w-8 h-8 text-green-400 mb-3">${Icons.CheckCircle}</div>
+                            <h3 class="text-white font-semibold mb-2">SOP Compliance</h3>
+                            <p class="text-slate-400 text-sm">
+                                Automatic safety protocol monitoring
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderResultsTab() {
+            if (!state.analysis) return '<div class="text-white">No analysis available</div>';
+
+            const detectionRows = state.analysis.detections.map((d, idx) => `
+                <div class="border-2 rounded-xl p-5 ${getSeverityColor(d.severity)}">
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-6 h-6">
+                                ${d.severity === 'high' ? Icons.AlertTriangle : 
+                                  d.severity === 'medium' ? Icons.XCircle : Icons.CheckCircle}
+                            </div>
+                            <div>
+                                <div class="font-bold text-lg">
+                                    ${d.type.replace('_', ' ').toUpperCase()}
+                                </div>
+                                <div class="flex items-center gap-2 text-sm opacity-75">
+                                    <div class="w-4 h-4">${Icons.Clock}</div>
+                                    ${Math.floor(d.timestamp / 60)}:${(d.timestamp % 60).toFixed(0).padStart(2, '0')}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-sm font-semibold bg-white/20 px-3 py-1 rounded-full">
+                            ${(d.confidence * 100).toFixed(0)}% confidence
+                        </div>
+                    </div>
+                    <p class="text-base mb-3">${d.description}</p>
+                    <button class="px-4 py-2 bg-white/20 rounded-lg hover:bg-white/30 transition-all text-sm font-medium">
+                        View Clip
+                    </button>
+                </div>
+            `).join('');
+
+            const insightRows = state.analysis.insights.map((insight, idx) => `
+                <div class="flex items-start gap-3 bg-slate-700/50 p-4 rounded-xl">
+                    <div class="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold flex-shrink-0">
+                        ${idx + 1}
+                    </div>
+                    <p class="text-slate-300">${insight}</p>
+                </div>
+            `).join('');
+
+            return `
+                <div class="space-y-6">
+                    <!-- Summary Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div class="bg-gradient-to-br from-red-600 to-red-700 rounded-xl p-6 text-white shadow-lg">
+                            <div class="w-8 h-8 mb-2 opacity-80">${Icons.AlertTriangle}</div>
+                            <div class="text-3xl font-bold mb-1">
+                                ${state.analysis.summary.totalAnomalies}
+                            </div>
+                            <div class="text-red-100 text-sm">Anomalies Detected</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-yellow-600 to-yellow-700 rounded-xl p-6 text-white shadow-lg">
+                            <div class="w-8 h-8 mb-2 opacity-80">${Icons.XCircle}</div>
+                            <div class="text-3xl font-bold mb-1">
+                                ${state.analysis.summary.sopViolations}
+                            </div>
+                            <div class="text-yellow-100 text-sm">SOP Violations</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-green-600 to-green-700 rounded-xl p-6 text-white shadow-lg">
+                            <div class="w-8 h-8 mb-2 opacity-80">${Icons.CheckCircle}</div>
+                            <div class="text-3xl font-bold mb-1">
+                                ${state.analysis.summary.normalActivities}
+                            </div>
+                            <div class="text-green-100 text-sm">Normal Activities</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-purple-600 to-purple-700 rounded-xl p-6 text-white shadow-lg">
+                            <div class="w-8 h-8 mb-2 opacity-80">${Icons.TrendingUp}</div>
+                            <div class="text-3xl font-bold mb-1">
+                                ${state.analysis.summary.riskScore}/10
+                            </div>
+                            <div class="text-purple-100 text-sm">Risk Score</div>
+                        </div>
+                    </div>
+
+                    <!-- Detections -->
+                    <div class="bg-slate-800 rounded-2xl p-6 shadow-xl">
+                        <h2 class="text-2xl font-bold text-white mb-6">
+                            Detected Events
+                        </h2>
+                        <div class="space-y-4">
+                            ${detectionRows}
+                        </div>
+                    </div>
+
+                    <!-- Insights -->
+                    <div class="bg-slate-800 rounded-2xl p-6 shadow-xl">
+                        <h2 class="text-2xl font-bold text-white mb-6">
+                            AI Insights & Recommendations
+                        </h2>
+                        <div class="space-y-3">
+                            ${insightRows}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Initial render
+        render();
+    </script>
+</body>
+</html>

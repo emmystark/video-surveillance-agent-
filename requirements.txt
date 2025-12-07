@@ -1,0 +1,11 @@
+langchain
+langchain-openai
+langgraph
+videodb
+fastapi
+uvicorn[standard]
+python-multipart
+pillow
+opencv-python-headless
+pyngrok
+langchain_openai
