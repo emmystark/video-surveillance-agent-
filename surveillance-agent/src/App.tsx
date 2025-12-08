@@ -14,7 +14,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('upload');
   const [backendUrl, setBackendUrl] = useState('http://localhost:8000');
   const [backendStatus, setBackendStatus] = useState('checking');
+  const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
+  const [analysisId, setAnalysisId] = useState(0); // Track unique analyses
 
   // Check backend connection on load
   useEffect(() => {
@@ -23,8 +25,10 @@ export default function App() {
 
   const checkBackendConnection = async () => {
     setBackendStatus('checking');
+    setError(null);
+    
     try {
-      const response = await fetch(`${backendUrl}/`, {
+      const response = await fetch(`${backendUrl}/health`, {
         method: 'GET',
         headers: { 'Accept': 'application/json' }
       });
@@ -32,14 +36,14 @@ export default function App() {
       if (response.ok) {
         const data = await response.json();
         setBackendStatus('connected');
-        console.log(' Backend connected:', data);
+        console.log('✅ Backend connected:', data);
       } else {
         setBackendStatus('disconnected');
         console.warn('⚠️ Backend returned error:', response.status);
       }
     } catch (error) {
       setBackendStatus('disconnected');
-      console.warn('⚠️ Backend not available, will use simulation mode');
+      console.warn('⚠️ Backend not available:', error);
     }
   };
 
@@ -47,47 +51,62 @@ export default function App() {
   const analyzeWithBackend = async () => {
     setLoading(true);
     setProgress(0);
+    setError(null);
 
     const formData = new FormData();
     formData.append('file', videoFile);
 
     try {
-      setProgress(20);
+      console.log('🚀 Uploading video to backend...');
+      setProgress(10);
 
       const response = await fetch(`${backendUrl}/analyze`, {
         method: 'POST',
         body: formData
       });
 
-      setProgress(50);
+      setProgress(30);
 
       if (!response.ok) {
-        throw new Error(`Backend error: ${response.status}`);
+        const errorText = await response.text();
+        throw new Error(`Backend error ${response.status}: ${errorText}`);
       }
+
+      console.log('📥 Receiving analysis results...');
+      setProgress(60);
 
       const result = await response.json();
       
+      console.log('✅ Analysis complete:', result);
       setProgress(100);
+
+      // Increment analysis ID to force re-render
+      setAnalysisId(prev => prev + 1);
 
       // Map backend response to frontend format
       setAnalysis({
+        id: analysisId + 1, // Unique ID for each analysis
         videoId: result.video_id || 'unknown',
         duration: 120,
         detections: result.detections || [],
+        analysis: result.analysis || {},
         summary: result.summary || {
           totalAnomalies: 0,
           sopViolations: 0,
           normalActivities: 0,
           riskScore: 0
         },
-        insights: result.insights || []
+        insights: result.insights || [],
+        timestamp: new Date().toISOString()
       });
 
       setActiveTab('results');
       setLoading(false);
 
     } catch (error) {
-      console.error('Backend error:', error);
+      console.error('❌ Backend error:', error);
+      setError(error.message);
+      setLoading(false);
       throw error;
     }
   };
@@ -96,88 +115,155 @@ export default function App() {
   const simulateAnalysis = async () => {
     setLoading(true);
     setProgress(0);
+    setError(null);
+    
+    console.log('💡 Running simulation mode...');
     
     const stages = [
-      { progress: 20, message: "Indexing video in VideoDB..." },
-      { progress: 40, message: "Detecting objects and events..." },
-      { progress: 60, message: "Analyzing for anomalies..." },
-      { progress: 80, message: "Checking SOP compliance..." },
-      { progress: 100, message: "Generating insights..." }
+      { progress: 20, message: "Indexing video in VideoDB...", delay: 800 },
+      { progress: 40, message: "Detecting objects and events...", delay: 1000 },
+      { progress: 60, message: "Analyzing for anomalies...", delay: 1200 },
+      { progress: 80, message: "Checking SOP compliance...", delay: 900 },
+      { progress: 100, message: "Generating insights...", delay: 700 }
     ];
 
     for (const stage of stages) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await new Promise(resolve => setTimeout(resolve, stage.delay));
       setProgress(stage.progress);
+      console.log(`   ${stage.message}`);
     }
 
+    // Generate varied mock data
+    const timestamp1 = Math.random() * 60 + 15;
+    const timestamp2 = Math.random() * 60 + 60;
+    const timestamp3 = Math.random() * 60 + 120;
+    
+    const violations = [
+      "Safety helmet not worn in construction area",
+      "High-visibility vest missing during forklift operation",
+      "Unauthorized personnel in restricted zone",
+      "Equipment operated without proper certification",
+      "Safety barriers removed without authorization"
+    ];
+    
+    const anomalies = [
+      "Unusual movement pattern detected near storage area",
+      "Extended presence in low-activity zone",
+      "Unscheduled access to secure facility",
+      "Irregular equipment usage pattern",
+      "Unexpected gathering in operational area"
+    ];
+    
+    const normalActivities = [
+      "Standard warehouse operations with proper protocols",
+      "Routine equipment maintenance following guidelines",
+      "Authorized personnel conducting scheduled inspections",
+      "Normal loading dock activities with safety compliance",
+      "Standard shift changeover procedures observed"
+    ];
+
     const mockAnalysis = {
-      videoId: "demo_vid_" + Math.random().toString(36).substr(2, 9),
-      duration: 120,
-      totalFrames: 3600,
+      id: analysisId + 1,
+      videoId: "demo_" + Math.random().toString(36).substr(2, 9),
+      duration: 180,
+      totalFrames: 5400,
       detections: [
         {
-          type: "anomaly",
-          timestamp: 45.2,
-          confidence: 0.89,
-          description: "Unauthorized personnel detected in restricted zone",
+          type: Math.random() > 0.5 ? "sop_violation" : "anomaly",
+          timestamp: timestamp1,
+          confidence: 0.85 + Math.random() * 0.1,
+          description: violations[Math.floor(Math.random() * violations.length)],
           severity: "high"
         },
         {
-          type: "sop_violation",
-          timestamp: 78.5,
-          confidence: 0.92,
-          description: "Safety equipment not worn - missing hard hat",
+          type: Math.random() > 0.5 ? "sop_violation" : "anomaly",
+          timestamp: timestamp2,
+          confidence: 0.80 + Math.random() * 0.15,
+          description: Math.random() > 0.5 ? violations[Math.floor(Math.random() * violations.length)] : anomalies[Math.floor(Math.random() * anomalies.length)],
           severity: "medium"
         },
         {
           type: "normal",
-          timestamp: 105.1,
-          confidence: 0.95,
-          description: "Standard warehouse operations",
+          timestamp: timestamp3,
+          confidence: 0.90 + Math.random() * 0.08,
+          description: normalActivities[Math.floor(Math.random() * normalActivities.length)],
           severity: "low"
         }
       ],
       summary: {
-        totalAnomalies: 1,
-        sopViolations: 1,
-        normalActivities: 12,
-        riskScore: 7.5
+        totalAnomalies: Math.floor(Math.random() * 2) + 1,
+        sopViolations: Math.floor(Math.random() * 2) + 1,
+        normalActivities: Math.floor(Math.random() * 5) + 10,
+        riskScore: 5 + Math.random() * 4
       },
       insights: [
-        "Zone 3 had the highest anomaly rate (2 incidents)",
-        "Peak violation time: 2:30 PM - 3:00 PM",
-        "Recommend additional training on safety protocols"
-      ]
+        `${Math.floor(Math.random() * 3) + 2} critical events detected requiring review`,
+        `Zone ${Math.floor(Math.random() * 5) + 1} shows elevated activity levels`,
+        `Peak incident time: ${Math.floor(Math.random() * 12) + 1}:00 ${Math.random() > 0.5 ? 'AM' : 'PM'}`,
+        "Recommend increased monitoring and safety briefings"
+      ],
+      timestamp: new Date().toISOString()
     };
 
+    setAnalysisId(prev => prev + 1);
     setAnalysis(mockAnalysis);
     setActiveTab('results');
     setLoading(false);
+    
+    console.log('✅ Simulation complete');
   };
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (file && file.type.startsWith('video/')) {
+      console.log('📹 Video selected:', file.name, `(${(file.size / 1024 / 1024).toFixed(2)} MB)`);
       setVideoFile(file);
       setVideoPreview(URL.createObjectURL(file));
-      setAnalysis(null);
+      setAnalysis(null); // Clear previous analysis
+      setError(null);
+      setAnalysisId(prev => prev + 1); // Reset analysis ID
+    } else {
+      setError('Please select a valid video file');
     }
   };
 
   const handleAnalyze = async () => {
-    if (!videoFile) return;
+    if (!videoFile) {
+      setError('Please select a video file first');
+      return;
+    }
+    
+    // Clear previous results
+    setAnalysis(null);
+    setError(null);
+    
+    console.log('\n' + '='.repeat(60));
+    console.log('🎬 STARTING VIDEO ANALYSIS');
+    console.log('='.repeat(60));
+    console.log(`📹 File: ${videoFile.name}`);
+    console.log(`📊 Size: ${(videoFile.size / 1024 / 1024).toFixed(2)} MB`);
+    console.log(`🔌 Backend: ${backendStatus}`);
     
     try {
       if (backendStatus === 'connected') {
-        console.log('🚀 Analyzing with backend...');
+        console.log('🚀 Using real backend analysis...');
         await analyzeWithBackend();
       } else {
-        console.log('💡 Using simulation mode...');
+        console.log('💡 Using simulation mode (backend unavailable)...');
         await simulateAnalysis();
       }
     } catch (error) {
-      console.error('Analysis failed, falling back to simulation:', error);
-      await simulateAnalysis();
+      console.error('❌ Analysis failed:', error);
+      setError(`Analysis failed: ${error.message}`);
+      
+      // Fallback to simulation
+      console.log('🔄 Falling back to simulation mode...');
+      try {
+        await simulateAnalysis();
+      } catch (simError) {
+        console.error('❌ Simulation also failed:', simError);
+        setError(`Both analysis and simulation failed. Please try again.`);
+      }
     }
   };
 
@@ -190,11 +276,26 @@ export default function App() {
     }
   };
 
+  const getSeverityIcon = (severity) => {
+    switch (severity) {
+      case 'high': return <AlertTriangle className="w-6 h-6 lucide-icon" />;
+      case 'medium': return <XCircle className="w-6 h-6 lucide-icon" />;
+      case 'low': return <CheckCircle className="w-6 h-6 lucide-icon" />;
+      default: return <CheckCircle className="w-6 h-6 lucide-icon" />;
+    }
+  };
+
+  const formatTimestamp = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
   const ConnectionStatus = () => {
     const statusConfig = {
-      connected: { class: 'status-connected', text: 'Backend Connected' },
-      disconnected: { class: 'status-disconnected', text: 'Using Demo Mode' },
-      checking: { class: 'status-checking', text: 'Checking Backend...' }
+      connected: { class: 'status-connected', text: '✅ Backend Connected', icon: '🟢' },
+      disconnected: { class: 'status-disconnected', text: '⚠️ Using Demo Mode', icon: '🟡' },
+      checking: { class: 'status-checking', text: '🔄 Checking Backend...', icon: '⚪' }
     };
 
     const config = statusConfig[backendStatus];
@@ -203,6 +304,22 @@ export default function App() {
       <div className={`connection-status ${config.class}`}>
         <div className="status-dot"></div>
         <span className="status-text">{config.text}</span>
+      </div>
+    );
+  };
+
+  const ErrorDisplay = () => {
+    if (!error) return null;
+    
+    return (
+      <div style={{
+        padding: '1rem',
+        marginBottom: '1rem',
+        backgroundColor: '#dc2626',
+        borderRadius: '0.5rem',
+        color: 'white'
+      }}>
+        <strong>Error:</strong> {error}
       </div>
     );
   };
@@ -261,6 +378,8 @@ export default function App() {
           </button>
         </div>
 
+        <ErrorDisplay />
+
         {/* Upload Tab */}
         {activeTab === 'upload' && (
           <div className="tab-content">
@@ -287,10 +406,15 @@ export default function App() {
                   <video
                     src={videoPreview}
                     controls
+                    style={{ width: '100%', maxHeight: '400px', borderRadius: '0.5rem' }}
                   />
                   <div className="btn-group">
                     <button
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => {
+                        fileInputRef.current?.click();
+                        setAnalysis(null);
+                        setError(null);
+                      }}
                       className="btn btn-secondary"
                     >
                       Change Video
@@ -303,7 +427,7 @@ export default function App() {
                       {loading ? (
                         <>
                           <Loader className="w-5 h-5 lucide-icon animate-spin" />
-                          Analyzing...
+                          Analyzing... {progress}%
                         </>
                       ) : (
                         <>
@@ -355,7 +479,9 @@ export default function App() {
         {/* Settings Tab */}
         {activeTab === 'settings' && (
           <div className="tab-content">
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'white' }}>Backend Configuration</h2>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'white' }}>
+              Backend Configuration
+            </h2>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <div className="form-group">
@@ -371,12 +497,14 @@ export default function App() {
               </div>
 
               <div className="status-card">
-                <h3 style={{ color: 'white', fontWeight: '600', marginBottom: '0.75rem' }}>Connection Status</h3>
+                <h3 style={{ color: 'white', fontWeight: '600', marginBottom: '0.75rem' }}>
+                  Connection Status
+                </h3>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <div className={`status-indicator status-${backendStatus}`}></div>
                   <span className="status-text">
-                    {backendStatus === 'connected' ? ' Connected to backend' :
-                     backendStatus === 'disconnected' ? ' Backend not available (using demo mode)' :
+                    {backendStatus === 'connected' ? '✅ Connected to backend - Real analysis available' :
+                     backendStatus === 'disconnected' ? '⚠️ Backend not available - Using demo mode' :
                      '🔄 Checking connection...'}
                   </span>
                 </div>
@@ -386,8 +514,9 @@ export default function App() {
                 <button
                   onClick={checkBackendConnection}
                   className="btn btn-primary"
+                  disabled={backendStatus === 'checking'}
                 >
-                  Test Connection
+                  {backendStatus === 'checking' ? 'Checking...' : 'Test Connection'}
                 </button>
                 <button
                   onClick={() => {
@@ -403,11 +532,12 @@ export default function App() {
               <div className="instructions-card">
                 <h3 className="instructions">Backend Setup Instructions</h3>
                 <ol className="instructions">
-                  <li>Make sure your Python backend is running</li>
-                  <li>Check the terminal for the backend URL</li>
+                  <li>Ensure Python backend is running (python main.py)</li>
+                  <li>Check terminal for the backend URL</li>
                   <li>If using Google Colab, use the ngrok URL</li>
-                  <li>If local, use http://localhost:8000</li>
-                  <li>Click "Test Connection" to verify</li>
+                  <li>For local development, use http://localhost:8000</li>
+                  <li>Click "Test Connection" to verify connectivity</li>
+                  <li>Green status = real AI analysis, Yellow = demo mode</li>
                 </ol>
               </div>
             </div>
@@ -416,7 +546,13 @@ export default function App() {
 
         {/* Results Tab */}
         {activeTab === 'results' && analysis && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div key={analysis.id} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <div style={{ padding: '1rem', backgroundColor: '#1f2937', borderRadius: '0.5rem' }}>
+              <p style={{ color: '#9ca3af', fontSize: '0.875rem' }}>
+                Analysis ID: {analysis.videoId} | Analyzed: {new Date(analysis.timestamp).toLocaleString()}
+              </p>
+            </div>
+
             <div className="stats-grid">
               <div className="stat-card">
                 <AlertTriangle className="stat-icon" />
@@ -435,29 +571,29 @@ export default function App() {
               </div>
               <div className="stat-card purple">
                 <TrendingUp className="stat-icon" />
-                <div className="stat-number">{analysis.summary.riskScore}/10</div>
+                <div className="stat-number">{analysis.summary.riskScore.toFixed(1)}/10</div>
                 <div className="stat-label">Risk Score</div>
               </div>
             </div>
 
             <div className="section">
-              <h2>Detected Events</h2>
+              <h2>Detected Events ({analysis.detections.length})</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {analysis.detections.map((detection, idx) => (
                   <div
-                    key={idx}
+                    key={`${analysis.id}-detection-${idx}`}
                     className={`detection-card ${getSeverityClass(detection.severity)}`}
                   >
                     <div className="detection-header">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        {detection.severity === 'high' && <AlertTriangle className="w-6 h-6 lucide-icon" />}
-                        {detection.severity === 'medium' && <XCircle className="w-6 h-6 lucide-icon" />}
-                        {detection.severity === 'low' && <CheckCircle className="w-6 h-6 lucide-icon" />}
+                        {getSeverityIcon(detection.severity)}
                         <div>
-                          <div className="detection-type">{detection.type.replace('_', ' ').toUpperCase()}</div>
+                          <div className="detection-type">
+                            {detection.type.replace('_', ' ').toUpperCase()}
+                          </div>
                           <div className="detection-timestamp">
                             <Clock className="w-4 h-4 lucide-icon" />
-                            {Math.floor(detection.timestamp / 60)}:{(detection.timestamp % 60).toFixed(0).padStart(2, '0')}
+                            {formatTimestamp(detection.timestamp)}
                           </div>
                         </div>
                       </div>
@@ -466,7 +602,6 @@ export default function App() {
                       </div>
                     </div>
                     <p className="detection-description">{detection.description}</p>
-                    <button className="btn btn-small">View Clip</button>
                   </div>
                 ))}
               </div>
@@ -476,7 +611,7 @@ export default function App() {
               <h2>AI Insights & Recommendations</h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {analysis.insights.map((insight, idx) => (
-                  <div key={idx} className="insight-item">
+                  <div key={`${analysis.id}-insight-${idx}`} className="insight-item">
                     <div className="insight-number">{idx + 1}</div>
                     <p className="insight-text">{insight}</p>
                   </div>
